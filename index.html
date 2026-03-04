@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>デジタル・砂絵シミュレーター</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #111827; /* Tailwind gray-900 */
+        }
+        #sandCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            /* ピクセルアートのようにくっきり表示させる（砂粒感を出す） */
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-optimize-contrast;
+            image-rendering: crisp-edges;
+            image-rendering: pixelated;
+            touch-action: none; /* スマホでのスワイプスクロールを防止 */
+        }
+        .control-panel {
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+        /* カスタムレンジスライダーのスタイル */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #ffffff;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 2px rgba(0,0,0,0.5);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #4B5563; /* gray-600 */
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="relative text-white font-sans">
+
+    <!-- シミュレーション描画用キャンバス -->
+    <canvas id="sandCanvas"></canvas>
+
+    <!-- コントロールパネル -->
+    <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 control-panel bg-gray-800/70 border border-gray-600/50 p-4 rounded-2xl shadow-2xl flex flex-col gap-4 w-[90%] max-w-md transition-opacity duration-300" id="uiPanel">
+        
+        <div class="flex items-center justify-between">
+            <h1 class="text-sm font-bold tracking-wider text-gray-200 truncate mr-2">SAND ART</h1>
+            <div class="flex gap-1.5">
+                <button id="saveJpgBtn" class="text-[11px] bg-blue-500/80 hover:bg-blue-500 px-2.5 py-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 font-bold" title="JPEGで保存">
+                    JPG
+                </button>
+                <button id="savePdfBtn" class="text-[11px] bg-green-500/80 hover:bg-green-500 px-2.5 py-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-green-400 font-bold" title="PDFで保存">
+                    PDF
+                </button>
+                <button id="clearBtn" class="text-[11px] bg-red-500/80 hover:bg-red-500 px-2.5 py-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-red-400 font-bold">
+                    全消去
+                </button>
+            </div>
+        </div>
+
+        <div class="space-y-3">
+            <!-- 色選択 -->
+            <div class="flex items-center gap-3">
+                <span class="text-xs text-gray-400 w-12">カラー</span>
+                <div class="flex gap-2 flex-1 justify-between items-center">
+                    <button class="color-btn w-8 h-8 rounded-full border-2 border-white focus:outline-none shadow-[0_0_10px_rgba(255,0,0,0.5)] transition-transform hover:scale-110" data-hue="0" style="background-color: hsl(0, 100%, 60%);"></button>
+                    <button class="color-btn w-8 h-8 rounded-full border-2 border-transparent focus:outline-none transition-transform hover:scale-110" data-hue="40" style="background-color: hsl(40, 100%, 60%);"></button>
+                    <button class="color-btn w-8 h-8 rounded-full border-2 border-transparent focus:outline-none transition-transform hover:scale-110" data-hue="120" style="background-color: hsl(120, 100%, 60%);"></button>
+                    <button class="color-btn w-8 h-8 rounded-full border-2 border-transparent focus:outline-none transition-transform hover:scale-110" data-hue="200" style="background-color: hsl(200, 100%, 60%);"></button>
+                    <button class="color-btn w-8 h-8 rounded-full border-2 border-transparent focus:outline-none transition-transform hover:scale-110" data-hue="280" style="background-color: hsl(280, 100%, 60%);"></button>
+                    
+                    <div class="w-px h-6 bg-gray-600"></div> <!-- 区切り線 -->
+
+                    <!-- 自由色選択（カラーピッカー） -->
+                    <div class="relative w-8 h-8 rounded-full overflow-hidden border-2 border-transparent transition-transform hover:scale-110" id="customColorContainer" title="好きな色を選ぶ">
+                        <input type="color" id="customColor" class="absolute -top-2 -left-2 w-12 h-12 cursor-pointer" value="#ff00ff">
+                    </div>
+                    
+                    <!-- レインボーモードボタン -->
+                    <button id="rainbowBtn" class="w-8 h-8 rounded-full border-2 border-transparent focus:outline-none transition-transform hover:scale-110 relative overflow-hidden group" title="レインボー">
+                        <div class="absolute inset-0 bg-gradient-to-r from-red-500 via-green-500 to-blue-500 opacity-80 group-hover:opacity-100"></div>
+                        <svg class="absolute inset-0 w-full h-full p-1.5 text-white z-10 mix-blend-overlay" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- ブラシサイズ -->
+            <div class="flex items-center gap-3">
+                <span class="text-xs text-gray-400 w-12">サイズ</span>
+                <input type="range" id="sizeSlider" min="1" max="15" value="4" class="flex-1">
+                <span id="sizeValue" class="text-xs text-gray-400 w-4 text-right">4</span>
+            </div>
+
+            <!-- パターン選択 -->
+            <div class="flex items-center gap-3">
+                <span class="text-xs text-gray-400 w-12">パターン</span>
+                <select id="patternSelect" class="flex-1 bg-gray-700/50 text-white text-xs rounded border border-gray-600 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-gray-400 cursor-pointer">
+                    <option value="normal">通常 (サラサラ)</option>
+                    <option value="rain">雨 (ポツポツ)</option>
+                    <option value="stream">滝 (ドバドバ)</option>
+                    <option value="spray">スプレー (フワフワ)</option>
+                </select>
+            </div>
+        </div>
+        
+        <div class="text-[10px] text-gray-500 text-center mt-1">
+            画面をドラッグして砂を落とします
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('sandCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        // シミュレーションの設定
+        const CELL_SIZE = 4; // 1ピクセル(砂粒)の表示サイズ。大きくするほど軽く、粗くなる
+        let cols, rows;
+        let grid;
+        
+        // 状態
+        let isDrawing = false;
+        let mouseX = 0;
+        let mouseY = 0;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        
+        // 色の状態管理 (HSL)
+        let currentH = 0; 
+        let currentS = 85;
+        let currentL = 60;
+        
+        let brushSize = 4;
+        let currentPattern = 'normal'; // 現在のパターン
+        let isRainbowMode = false;
+        let rainbowHue = 0;
+
+        // 初期化とリサイズ処理
+        function initCanvas() {
+            // ウィンドウサイズを取得
+            const winWidth = window.innerWidth;
+            const winHeight = window.innerHeight;
+
+            // キャンバスの内部解像度を計算 (画面サイズ / セルサイズ)
+            cols = Math.floor(winWidth / CELL_SIZE);
+            rows = Math.floor(winHeight / CELL_SIZE);
+
+            canvas.width = cols;
+            canvas.height = rows;
+
+            // 新しいグリッドを作成 (0は空、それ以外は32bitカラー情報)
+            let newGrid = new Array(rows).fill(null).map(() => new Array(cols).fill(0));
+
+            // リサイズ時に古い砂のデータを可能な限り引き継ぐ
+            if (grid) {
+                const minRows = Math.min(rows, grid.length);
+                const minCols = Math.min(cols, grid[0].length);
+                // 画面下部を基準にコピー（砂が宙に浮かないように）
+                const rowOffset = rows - grid.length;
+                
+                for (let y = 0; y < grid.length; y++) {
+                    for (let x = 0; x < minCols; x++) {
+                        let newY = y + rowOffset;
+                        if(newY >= 0 && newY < rows) {
+                            newGrid[newY][x] = grid[y][x];
+                        }
+                    }
+                }
+            }
+
+            grid = newGrid;
+        }
+
+        window.addEventListener('resize', initCanvas);
+        initCanvas();
+
+        // ----------------------------------------------------
+        // 入力ハンドリング
+        // ----------------------------------------------------
+
+        // 画面座標をグリッド座標に変換
+        function getGridCoords(e) {
+            const rect = canvas.getBoundingClientRect();
+            // タッチイベントかマウスイベントか判別
+            let clientX = e.clientX;
+            let clientY = e.clientY;
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            }
+
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            return {
+                x: Math.floor((clientX - rect.left) * scaleX),
+                y: Math.floor((clientY - rect.top) * scaleY)
+            };
+        }
+
+        function startDrawing(e) {
+            isDrawing = true;
+            const coords = getGridCoords(e);
+            mouseX = lastMouseX = coords.x;
+            mouseY = lastMouseY = coords.y;
+            // UIパネルを少し透明にして邪魔にならないようにする
+            document.getElementById('uiPanel').style.opacity = '0.3';
+        }
+
+        function stopDrawing() {
+            isDrawing = false;
+            document.getElementById('uiPanel').style.opacity = '1';
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            const coords = getGridCoords(e);
+            mouseX = coords.x;
+            mouseY = coords.y;
+        }
+
+        // マウスイベント
+        canvas.addEventListener('mousedown', startDrawing);
+        canvas.addEventListener('mousemove', draw);
+        window.addEventListener('mouseup', stopDrawing);
+
+        // タッチイベント
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); startDrawing(e); }, { passive: false });
+        canvas.addEventListener('touchmove', (e) => { e.preventDefault(); draw(e); }, { passive: false });
+        window.addEventListener('touchend', stopDrawing);
+
+        // ----------------------------------------------------
+        // 砂の生成とシミュレーション
+        // ----------------------------------------------------
+
+        // 指定した座標に砂を円形に配置する
+        function dropSand(cx, cy, radius) {
+            let h = currentH;
+            let s = currentS;
+            let l = currentL;
+
+            if (isRainbowMode) {
+                h = rainbowHue;
+                s = 85;
+                l = 60;
+            }
+
+            // パターンごとの設定
+            let effectRadius = radius;
+            let probability = 0.8; // 配置される確率
+            let maxDrops = -1; // 1フレームあたりの最大配置数 (-1は制限なし)
+
+            switch (currentPattern) {
+                case 'normal':
+                    effectRadius = radius;
+                    probability = 0.8;
+                    break;
+                case 'rain':
+                    effectRadius = radius * 1.5;
+                    probability = 0.02; // まばらにする
+                    maxDrops = Math.max(1, Math.floor(radius / 1.5)); // ポツポツ落ちるように数を制限
+                    break;
+                case 'stream':
+                    effectRadius = Math.max(1, Math.floor(radius * 0.7)); // 少し細め
+                    probability = 1.0; // 隙間なくびっしり
+                    break;
+                case 'spray':
+                    effectRadius = radius * 3; // 範囲を広く
+                    probability = 0.05; // とても薄く
+                    break;
+            }
+
+            let dropsCount = 0;
+
+            for (let i = -effectRadius; i <= effectRadius; i++) {
+                for (let j = -effectRadius; j <= effectRadius; j++) {
+                    if (i * i + j * j <= effectRadius * effectRadius) {
+                        let x = Math.floor(cx + i);
+                        let y = Math.floor(cy + j);
+                        // 範囲内チェック
+                        if (x >= 0 && x < cols && y >= 0 && y < rows) {
+                            if (grid[y][x] === 0 && Math.random() < probability) {
+                                // 雨パターンの時など、上限に達したらこれ以上配置しない
+                                if (maxDrops !== -1 && dropsCount >= maxDrops) continue;
+
+                                // 質感を出すために明度と色相を少しブレさせる
+                                let hVar = (s > 0) ? (Math.floor(Math.random() * 10) - 5) : 0; 
+                                let lVar = Math.floor(Math.random() * 10) - 5; 
+                                
+                                let finalH = (h + hVar + 360) % 360;
+                                let finalL = Math.max(0, Math.min(100, l + lVar));
+                                
+                                // RGBに変換し、32bit整数として保存 (先頭に1を立てて0(空)と区別)
+                                let rgb = hslToRgb(finalH, s, finalL);
+                                grid[y][x] = (1 << 24) | (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+                                
+                                dropsCount++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 線形補間（マウスを早く動かした時に間を埋める）
+        function lerpDropSand() {
+            const dx = mouseX - lastMouseX;
+            const dy = mouseY - lastMouseY;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            const steps = Math.max(1, Math.floor(distance));
+
+            for (let i = 0; i <= steps; i++) {
+                const t = steps === 0 ? 0 : i / steps;
+                const x = Math.floor(lastMouseX + dx * t);
+                const y = Math.floor(lastMouseY + dy * t);
+                dropSand(x, y, brushSize);
+            }
+
+            if (isRainbowMode) {
+                rainbowHue = (rainbowHue + 2) % 360; // レインボーカラーを変化させる
+            }
+
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+        }
+
+        // 物理シミュレーションを1ステップ進める
+        function updateSimulation() {
+            // 下から上へ走査して砂を落下させる
+            for (let y = rows - 2; y >= 0; y--) {
+                // 左右の偏りをなくすため、走査方向をランダムに
+                let dir = Math.random() > 0.5 ? 1 : -1;
+                let startX = dir === 1 ? 0 : cols - 1;
+                let endX = dir === 1 ? cols : -1;
+
+                for (let x = startX; x !== endX; x += dir) {
+                    let state = grid[y][x];
+                    if (state > 0) {
+                        let below = grid[y + 1][x];
+                        
+                        // 1. 真下が空いているか
+                        if (below === 0) {
+                            grid[y + 1][x] = state;
+                            grid[y][x] = 0;
+                        } else {
+                            // 真下が埋まっている場合、斜め下をチェック
+                            let leftEmpty = (x > 0 && grid[y + 1][x - 1] === 0);
+                            let rightEmpty = (x < cols - 1 && grid[y + 1][x + 1] === 0);
+
+                            if (leftEmpty && rightEmpty) {
+                                // 両方空いていればランダムな方向に滑り落ちる
+                                let slideDir = Math.random() > 0.5 ? -1 : 1;
+                                grid[y + 1][x + slideDir] = state;
+                                grid[y][x] = 0;
+                            } else if (leftEmpty) {
+                                grid[y + 1][x - 1] = state;
+                                grid[y][x] = 0;
+                            } else if (rightEmpty) {
+                                grid[y + 1][x + 1] = state;
+                                grid[y][x] = 0;
+                            }
+                            // どこも空いていなければ動かない
+                        }
+                    }
+                }
+            }
+        }
+
+        // ----------------------------------------------------
+        // 描画処理 (高速化のため ImageData を使用)
+        // ----------------------------------------------------
+
+        // HEXからHSLへの変換関数
+        function hexToHsl(hex) {
+            let r = parseInt(hex.slice(1, 3), 16) / 255;
+            let g = parseInt(hex.slice(3, 5), 16) / 255;
+            let b = parseInt(hex.slice(5, 7), 16) / 255;
+
+            let max = Math.max(r, g, b), min = Math.min(r, g, b);
+            let h, s, l = (max + min) / 2;
+
+            if (max === min) {
+                h = s = 0; // 無彩色
+            } else {
+                let d = max - min;
+                s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                switch (max) {
+                    case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+                    case g: h = (b - r) / d + 2; break;
+                    case b: h = (r - g) / d + 4; break;
+                }
+                h /= 6;
+            }
+            return { h: h * 360, s: s * 100, l: l * 100 };
+        }
+
+        // HSLからRGBへの変換関数
+        function hslToRgb(h, s, l) {
+            s /= 100;
+            l /= 100;
+            const k = n => (n + h / 30) % 12;
+            const a = s * Math.min(l, 1 - l);
+            const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+            return [
+                Math.round(255 * f(0)),
+                Math.round(255 * f(8)),
+                Math.round(255 * f(4))
+            ];
+        }
+
+        function drawFrame() {
+            // ImageDataを取得 (キャンバス全体)
+            const imageData = ctx.createImageData(cols, rows);
+            const data = imageData.data;
+
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const state = grid[y][x];
+                    const index = (y * cols + x) * 4;
+
+                    if (state > 0) {
+                        // 砂がある場合、保存された32bit整数からRGBを展開
+                        data[index] = (state >> 16) & 0xFF;     // R
+                        data[index + 1] = (state >> 8) & 0xFF;  // G
+                        data[index + 2] = state & 0xFF;         // B
+                        data[index + 3] = 255;                  // Alpha
+                    } else {
+                        // 背景色 (Tailwind gray-900: #111827)
+                        data[index] = 17;
+                        data[index + 1] = 24;
+                        data[index + 2] = 39;
+                        data[index + 3] = 255;
+                    }
+                }
+            }
+
+            // キャンバスに描画
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        // ----------------------------------------------------
+        // メインループ
+        // ----------------------------------------------------
+
+        function gameLoop() {
+            if (isDrawing) {
+                lerpDropSand();
+            }
+            updateSimulation();
+            drawFrame();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ----------------------------------------------------
+        // UIイベントのバインド
+        // ----------------------------------------------------
+
+        // カラー選択
+        const colorBtns = document.querySelectorAll('.color-btn');
+        const customColorInput = document.getElementById('customColor');
+        const customColorContainer = document.getElementById('customColorContainer');
+        const rainbowBtn = document.getElementById('rainbowBtn');
+
+        function resetColorSelection() {
+            colorBtns.forEach(btn => {
+                btn.style.borderColor = 'transparent';
+                btn.style.boxShadow = 'none';
+            });
+            customColorContainer.style.borderColor = 'transparent';
+            customColorContainer.style.boxShadow = 'none';
+            rainbowBtn.style.borderColor = 'transparent';
+            rainbowBtn.style.boxShadow = 'none';
+            isRainbowMode = false;
+        }
+
+        colorBtns.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                resetColorSelection();
+                currentH = parseInt(e.target.dataset.hue);
+                currentS = 85;
+                currentL = 60;
+                e.target.style.borderColor = 'white';
+                e.target.style.boxShadow = `0 0 10px ${e.target.style.backgroundColor}`;
+            });
+        });
+
+        // カスタムカラーピッカーのイベント
+        customColorInput.addEventListener('input', (e) => {
+            resetColorSelection();
+            const hex = e.target.value;
+            const hsl = hexToHsl(hex);
+            currentH = hsl.h;
+            currentS = hsl.s;
+            currentL = hsl.l;
+            
+            customColorContainer.style.borderColor = 'white';
+            customColorContainer.style.boxShadow = `0 0 10px ${hex}`;
+        });
+
+        rainbowBtn.addEventListener('click', () => {
+            resetColorSelection();
+            isRainbowMode = true;
+            rainbowBtn.style.borderColor = 'white';
+            rainbowBtn.style.boxShadow = '0 0 10px rgba(255, 255, 255, 0.8)';
+        });
+
+        // ブラシサイズ
+        const sizeSlider = document.getElementById('sizeSlider');
+        const sizeValue = document.getElementById('sizeValue');
+        sizeSlider.addEventListener('input', (e) => {
+            brushSize = parseInt(e.target.value);
+            sizeValue.textContent = brushSize;
+        });
+
+        // パターン選択
+        document.getElementById('patternSelect').addEventListener('change', (e) => {
+            currentPattern = e.target.value;
+        });
+
+        // 全消去
+        document.getElementById('clearBtn').addEventListener('click', () => {
+            // グリッドをゼロで初期化
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    grid[y][x] = 0;
+                }
+            }
+        });
+
+        // ----------------------------------------------------
+        // 保存機能
+        // ----------------------------------------------------
+
+        // 表示サイズに合わせてくっきり拡大した画像データを生成
+        function getHighResCanvasDataURL(format = 'image/jpeg') {
+            const tempCanvas = document.createElement('canvas');
+            // CELL_SIZE倍して実際の画面サイズに戻す
+            tempCanvas.width = canvas.width * CELL_SIZE;
+            tempCanvas.height = canvas.height * CELL_SIZE;
+            const tempCtx = tempCanvas.getContext('2d');
+            
+            // ピクセルアートのくっきり感を維持して拡大描画
+            tempCtx.imageSmoothingEnabled = false;
+            tempCtx.drawImage(canvas, 0, 0, tempCanvas.width, tempCanvas.height);
+            
+            return tempCanvas.toDataURL(format, 1.0);
+        }
+
+        // JPEG保存
+        document.getElementById('saveJpgBtn').addEventListener('click', () => {
+            const dataUrl = getHighResCanvasDataURL('image/jpeg');
+            const link = document.createElement('a');
+            link.download = `sand-art-${new Date().getTime()}.jpg`;
+            link.href = dataUrl;
+            link.click();
+        });
+
+        // PDF保存
+        document.getElementById('savePdfBtn').addEventListener('click', () => {
+            const { jsPDF } = window.jspdf;
+            
+            // 拡大後のサイズを取得
+            const width = canvas.width * CELL_SIZE;
+            const height = canvas.height * CELL_SIZE;
+            // 縦長か横長かでPDFの向きを変更
+            const orientation = width > height ? 'l' : 'p';
+            
+            const pdf = new jsPDF({
+                orientation: orientation,
+                unit: 'px',
+                format: [width, height]
+            });
+            
+            const dataUrl = getHighResCanvasDataURL('image/jpeg');
+            pdf.addImage(dataUrl, 'JPEG', 0, 0, width, height);
+            pdf.save(`sand-art-${new Date().getTime()}.pdf`);
+        });
+
+        // アニメーション開始
+        requestAnimationFrame(gameLoop);
+
+    </script>
+</body>
+</html>
