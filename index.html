@@ -59,12 +59,22 @@
     <!-- シミュレーション描画用キャンバス -->
     <canvas id="sandCanvas"></canvas>
 
+    <!-- ツール再表示ボタン (初期は非表示) -->
+    <button id="showUiBtn" class="absolute bottom-4 right-4 bg-gray-800/70 border border-gray-600/50 p-3 rounded-full shadow-2xl transition-all duration-300 opacity-0 pointer-events-none translate-y-10 hover:bg-gray-700 focus:outline-none z-50 group backdrop-blur control-panel" title="コントロールパネルを表示">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-300 group-hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+        </svg>
+    </button>
+
     <!-- コントロールパネル -->
-    <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 control-panel bg-gray-800/70 border border-gray-600/50 p-4 rounded-2xl shadow-2xl flex flex-col gap-4 w-[90%] max-w-md transition-opacity duration-300" id="uiPanel">
+    <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 control-panel bg-gray-800/70 border border-gray-600/50 p-4 rounded-2xl shadow-2xl flex flex-col gap-4 w-[90%] max-w-md transition-all duration-300 opacity-100 translate-y-0" id="uiPanel">
         
         <div class="flex items-center justify-between">
             <h1 class="text-sm font-bold tracking-wider text-gray-200 truncate mr-2">SAND ART</h1>
             <div class="flex gap-1.5">
+                <button id="hideUiBtn" class="text-[11px] bg-gray-600/80 hover:bg-gray-500 px-2.5 py-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400 font-bold" title="パネルを隠して全画面表示">
+                    隠す
+                </button>
                 <button id="saveJpgBtn" class="text-[11px] bg-blue-500/80 hover:bg-blue-500 px-2.5 py-1 rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-400 font-bold" title="JPEGで保存">
                     JPG
                 </button>
@@ -144,6 +154,7 @@
         let mouseY = 0;
         let lastMouseX = 0;
         let lastMouseY = 0;
+        let isPanelHidden = false; // パネルの表示状態
         
         // 色の状態管理 (HSL)
         let currentH = 0; 
@@ -223,13 +234,17 @@
             const coords = getGridCoords(e);
             mouseX = lastMouseX = coords.x;
             mouseY = lastMouseY = coords.y;
-            // UIパネルを少し透明にして邪魔にならないようにする
-            document.getElementById('uiPanel').style.opacity = '0.3';
+            // パネルが表示されている時だけ、少し透明にして邪魔にならないようにする
+            if (!isPanelHidden) {
+                document.getElementById('uiPanel').style.opacity = '0.3';
+            }
         }
 
         function stopDrawing() {
             isDrawing = false;
-            document.getElementById('uiPanel').style.opacity = '1';
+            if (!isPanelHidden) {
+                document.getElementById('uiPanel').style.opacity = '1';
+            }
         }
 
         function draw(e) {
@@ -474,6 +489,34 @@
         // ----------------------------------------------------
         // UIイベントのバインド
         // ----------------------------------------------------
+
+        // パネルの表示/非表示切り替え
+        const showUiBtn = document.getElementById('showUiBtn');
+        const hideUiBtn = document.getElementById('hideUiBtn');
+        const uiPanel = document.getElementById('uiPanel');
+
+        hideUiBtn.addEventListener('click', () => {
+            isPanelHidden = true;
+            uiPanel.style.opacity = ''; // インラインスタイルをリセット
+            
+            // 表示用のクラスを削除してから、非表示用のクラスを追加
+            uiPanel.classList.remove('opacity-100', 'translate-y-0');
+            uiPanel.classList.add('opacity-0', 'pointer-events-none', 'translate-y-10');
+            
+            showUiBtn.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-10');
+            showUiBtn.classList.add('opacity-100', 'translate-y-0');
+        });
+
+        showUiBtn.addEventListener('click', () => {
+            isPanelHidden = false;
+            
+            // 非表示用のクラスを削除してから、表示用のクラスを追加
+            uiPanel.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-10');
+            uiPanel.classList.add('opacity-100', 'translate-y-0');
+            
+            showUiBtn.classList.remove('opacity-100', 'translate-y-0');
+            showUiBtn.classList.add('opacity-0', 'pointer-events-none', 'translate-y-10');
+        });
 
         // カラー選択
         const colorBtns = document.querySelectorAll('.color-btn');
